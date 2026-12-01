@@ -275,6 +275,42 @@ async def _crawl_posts(url: str, max_posts: int | None, fresh: bool) -> None:
     console.print(f"[green]Saved to[/] {out / 'posts.jsonl'}")
 
 
+# --------------------------------------------------------------------------- crawl-section (Phase 5)
+@app.command("crawl-section")
+def crawl_section_cmd(url: str, section: str = typer.Option(..., help="reels or videos"),
+                      max_items: int = typer.Option(None, help="Stop after this many NEW items"),
+                      fresh: bool = typer.Option(False, help="Forget saved progress for this section")) -> None:
+    """Crawl the Reels or Videos tab -> output/<profile>/<section>.jsonl (resumable)."""
+    _run(_crawl_section(url, section, max_items, fresh))
+
+
+async def _crawl_section(url: str, section: str, max_items: int | None, fresh: bool) -> None:
+    from .browser.session import BrowserSession
+    from .crawl.sections import crawl_section
+    from .resolver import resolve as do_resolve
+    from .storage.state import State
+    from .storage.writer import profile_dir
+
+    state = State()
+    async with BrowserSession() as s:
+        await s.ensure_logged_in()
+        ref = await do_resolve(url, s)
+        key = ref.key
+        out = profile_dir(key)
+        if fresh:
+            state.reset(key, section)
+            (out / f"{section}.jsonl").unlink(missing_ok=True)
+        res = await crawl_section(s, section, ref, key, out, state, max_items=max_items)
+    t = Table(title=f"{section}: {key}")
+    t.add_column("metric")
+    t.add_column("value")
+    for k, v in [("status", res.status), ("reason", res.reason), ("new this run", res.new_items),
+                 ("total saved", state.seen_count(key, section)), ("scrolls", res.scrolls),
+                 ("stalls", res.stalls), ("time", f"{res.seconds:.0f}s")]:
+        t.add_row(k, str(v))
+    console.print(t)
+
+
 @app.command()
 def status() -> None:
     """Show crawl jobs and how many items are saved."""

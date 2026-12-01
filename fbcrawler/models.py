@@ -95,6 +95,9 @@ class Post(BaseModel):
     shares: Count = Field(default_factory=Count)
     views: Count = Field(default_factory=Count)
     shared_post: dict[str, Any] | None = None
+    video_id: str | None = None       # for reels / videos
+    title: str | None = None          # video title (Videos tab)
+    duration: float | None = None     # seconds
     cursor: str | None = None         # feed cursor right after this post (used for resume)
     section: str = "posts"
     scraped_at: str = Field(default_factory=now_iso)
