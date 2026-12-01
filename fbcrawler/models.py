@@ -68,3 +68,33 @@ class Profile(BaseModel):
     about: list[AboutSection] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
     scraped_at: str = Field(default_factory=now_iso)
+
+
+class Author(BaseModel):
+    id: str | None = None
+    name: str | None = None
+    url: str | None = None
+
+
+class Post(BaseModel):
+    schema_version: str = SCHEMA_VERSION
+    post_id: str | None = None        # numeric post id
+    story_id: str | None = None       # Facebook's internal story node id
+    url: str | None = None
+    type: str = "status"              # status | photo | video | reel | share | link
+    author: Author | None = None
+    created_at: str | None = None     # ISO 8601 UTC
+    creation_time: int | None = None  # unix seconds (raw)
+    text: str | None = None
+    hashtags: list[str] = Field(default_factory=list)
+    media: list[MediaRef] = Field(default_factory=list)
+    links: list[str] = Field(default_factory=list)
+    reactions: Count = Field(default_factory=Count)
+    reaction_breakdown: dict[str, int] = Field(default_factory=dict)   # {"Like": 173, "Haha": 16}
+    comments: Count = Field(default_factory=Count)
+    shares: Count = Field(default_factory=Count)
+    views: Count = Field(default_factory=Count)
+    shared_post: dict[str, Any] | None = None
+    cursor: str | None = None         # feed cursor right after this post (used for resume)
+    section: str = "posts"
+    scraped_at: str = Field(default_factory=now_iso)

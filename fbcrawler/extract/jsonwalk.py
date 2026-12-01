@@ -42,3 +42,15 @@ def get_path(obj: Any, *path: Any, default: Any = None) -> Any:
         except (KeyError, IndexError, TypeError):
             return default
     return cur
+
+
+def iter_dicts_excluding(obj: Any, skip_keys: set[str]) -> Iterator[dict]:
+    """Like iter_dicts, but don't descend into the given keys (e.g. comments inside a post)."""
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            yield cur
+            stack.extend(v for k, v in cur.items() if k not in skip_keys)
+        elif isinstance(cur, list):
+            stack.extend(cur)

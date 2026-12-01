@@ -68,9 +68,14 @@ class BrowserSession:
         try:
             if self.context:
                 await self.context.close()
+        except Exception:  # noqa: BLE001 - browser already gone (e.g. after Ctrl+C)
+            pass
         finally:
             if self._pw:
-                await self._pw.stop()
+                try:
+                    await self._pw.stop()
+                except Exception:  # noqa: BLE001
+                    pass
 
     async def __aenter__(self) -> "BrowserSession":
         return await self.start()

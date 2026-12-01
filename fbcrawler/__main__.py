@@ -19,6 +19,17 @@ console = Console()
 logging.basicConfig(level=logging.INFO, format="%(message)s", datefmt="%H:%M:%S",
                     handlers=[RichHandler(console=console, show_path=False)])
 log = logging.getLogger("fbcrawler")
+logging.raiseExceptions = False   # no logging noise while Python shuts down after Ctrl+C
+
+
+def _run(coro) -> None:
+    """Run an async command; turn Ctrl+C into a clean, friendly exit (progress is already saved)."""
+    try:
+        asyncio.run(coro)
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Stopped by you (Ctrl+C). Everything collected so far is saved.[/] "
+                      "Run the same command again to resume.")
+        raise typer.Exit(130)
 
 
 # --------------------------------------------------------------------------- check
@@ -52,7 +63,7 @@ def check() -> None:
 @app.command()
 def login(timeout_min: int = typer.Option(10, help="Minutes to wait for you to log in")) -> None:
     """Open a browser so you can log in BY HAND once. The session is saved for later runs."""
-    asyncio.run(_login(timeout_min))
+    _run(_login(timeout_min))
 
 
 async def _login(timeout_min: int) -> None:
@@ -82,7 +93,7 @@ async def _login(timeout_min: int) -> None:
 @app.command()
 def probe(url: str, scrolls: int = typer.Option(10, help="How many times to scroll")) -> None:
     """Open a page, scroll a little, and save the raw JSON Facebook loads (to build the parsers)."""
-    asyncio.run(_probe(url, scrolls))
+    _run(_probe(url, scrolls))
 
 
 async def _probe(url: str, scrolls: int) -> None:
@@ -141,7 +152,7 @@ def resolve(urls: list[str] = typer.Argument(None, help="One or more Facebook UR
     if not items:
         console.print("[red]Give URLs or --file urls.txt[/]")
         raise typer.Exit(1)
-    asyncio.run(_resolve(items))
+    _run(_resolve(items))
 
 
 async def _resolve(items: list[str]) -> None:
@@ -182,7 +193,7 @@ async def _resolve(items: list[str]) -> None:
 @app.command("crawl-profile")
 def crawl_profile(url: str) -> None:
     """Crawl profile details (header + About) for one profile or video URL -> output/<profile>/profile.json"""
-    asyncio.run(_crawl_profile(url))
+    _run(_crawl_profile(url))
 
 
 async def _crawl_profile(url: str) -> None:
@@ -214,6 +225,69 @@ async def _crawl_profile(url: str) -> None:
         t.add_row(k, str(v or "-"))
     console.print(t)
     console.print(f"[green]Saved[/] {out}")
+
+
+# --------------------------------------------------------------------------- crawl-posts (Phase 4)
+@app.command("crawl-posts")
+def crawl_posts_cmd(url: str,
+                    max_posts: int = typer.Option(None, help="Stop after this many NEW posts (for testing)"),
+                    fresh: bool = typer.Option(False, help="Forget saved progress and start over")) -> None:
+    """Crawl every post on the profile timeline -> output/<profile>/posts.jsonl (resumable)."""
+    _run(_crawl_posts(url, max_posts, fresh))
+
+
+async def _crawl_posts(url: str, max_posts: int | None, fresh: bool) -> None:
+    from .browser.session import BrowserSession
+    from .crawl.feed import crawl_posts
+    from .resolver import resolve as do_resolve
+    from .storage.state import State
+    from .storage.writer import profile_dir
+
+    state = State()
+    async with BrowserSession() as s:
+        await s.ensure_logged_in()
+        ref = await do_resolve(url, s)
+        key = ref.key
+        out = profile_dir(key)
+        if fresh:
+            state.reset(key, "posts")
+            (out / "posts.jsonl").unlink(missing_ok=True)
+        state.set_job(key, "running", user_id=ref.user_id, url=ref.url)
+        try:
+            res = await crawl_posts(s, ref.url, key, out, state, owner_id=ref.user_id, max_items=max_posts)
+            state.set_job(key, res.status, res.reason)
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            state.set_job(key, "interrupted", "stopped by user (Ctrl+C) - resumable")
+            raise
+        except Exception as e:  # noqa: BLE001
+            state.set_job(key, "failed", f"{type(e).__name__}: {e}")
+            raise
+    total = state.seen_count(key, "posts")
+    t = Table(title=f"Posts: {key}")
+    t.add_column("metric")
+    t.add_column("value")
+    for k, v in [("status", res.status), ("reason", res.reason), ("new posts this run", res.new_items),
+                 ("total posts saved", total), ("scrolls", res.scrolls), ("stalls detected", res.stalls),
+                 ("recoveries", "; ".join(res.recoveries) or "-"), ("reloads", res.reloads),
+                 ("time", f"{res.seconds:.0f}s")]:
+        t.add_row(k, str(v))
+    console.print(t)
+    console.print(f"[green]Saved to[/] {out / 'posts.jsonl'}")
+
+
+@app.command()
+def status() -> None:
+    """Show crawl jobs and how many items are saved."""
+    from .storage.state import State
+
+    st = State()
+    t = Table(title="Crawl status")
+    for c in ("profile", "status", "reason", "posts", "reels", "videos"):
+        t.add_column(c, overflow="fold")
+    for key, stat, reason, _ in st.jobs():
+        t.add_row(key, stat, reason or "-", str(st.seen_count(key, "posts")), str(st.seen_count(key, "reels")),
+                  str(st.seen_count(key, "videos")))
+    console.print(t)
 
 
 @app.command()
