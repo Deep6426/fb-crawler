@@ -66,6 +66,13 @@ class TestVideoOwner(unittest.TestCase):
                  "attachments": [{"media": {"__typename": "Video", "id": "555"}}]}]
         self.assertEqual(find_video_owner(data, "555").user_id, "777")
 
+    def test_owner_enriched_from_other_nodes(self):
+        data = [{"video": {"__typename": "Video", "id": "555", "owner": {"__typename": "User", "id": "9001"}}},
+                {"actor": {"__typename": "User", "id": "9001", "name": "Tiny Trouble",
+                           "url": "https://www.facebook.com/TinyTrouble3"}}]
+        r = find_video_owner(data, "555")
+        self.assertEqual((r.user_id, r.username, r.name), ("9001", "TinyTrouble3", "Tiny Trouble"))
+
 
 if __name__ == "__main__":
     unittest.main()

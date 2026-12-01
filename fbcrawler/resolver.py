@@ -163,6 +163,41 @@ def profile_from_fb_url(profile_url: str | None, user_id: str | None = None, nam
 
 # --------------------------------------------------------------------------- video -> owner
 def find_video_owner(json_objects: list, video_id: str | None) -> ProfileRef | None:
+    ref = _find_video_owner(json_objects, video_id)
+    return _enrich(ref, json_objects) if ref else None
+
+
+def _enrich(ref: ProfileRef, json_objects: list) -> ProfileRef:
+    """The owner object often carries only an id. Fill name/username from any other node with that id."""
+    from .extract.jsonwalk import iter_dicts
+
+    if ref.name and ref.username:
+        return ref
+    for obj in json_objects:
+        for d in iter_dicts(obj):
+            if str(d.get("id")) != str(ref.user_id):
+                continue
+            if not ref.name and isinstance(d.get("name"), str) and d["name"].strip():
+                ref.name = d["name"].strip()
+            if not ref.username:
+                for k in ("url", "profile_url", "uri", "permalink_url"):
+                    v = d.get(k)
+                    if isinstance(v, str) and "facebook.com/" in v:
+                        try:
+                            c = classify(v)
+                        except ResolveError:
+                            continue
+                        if c.kind == "profile" and c.profile.username:
+                            ref.username = c.profile.username
+                            break
+                if not ref.username and isinstance(d.get("username"), str) and d["username"]:
+                    ref.username = d["username"]
+            if ref.name and ref.username:
+                return ref
+    return ref
+
+
+def _find_video_owner(json_objects: list, video_id: str | None) -> ProfileRef | None:
     """Search captured JSON for the owner of a video.
 
     Strategy (most to least specific):
