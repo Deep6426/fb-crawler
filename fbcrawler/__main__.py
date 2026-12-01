@@ -20,6 +20,14 @@ logging.basicConfig(level=logging.INFO, format="%(message)s", datefmt="%H:%M:%S"
                     handlers=[RichHandler(console=console, show_path=False)])
 log = logging.getLogger("fbcrawler")
 logging.raiseExceptions = False
+try:  # also keep a plain-text log file per day (logs/crawl_YYYY-MM-DD.log)
+    import datetime as _dt
+    settings.log_dir.mkdir(parents=True, exist_ok=True)
+    _fh = logging.FileHandler(settings.log_dir / f"crawl_{_dt.date.today().isoformat()}.log", encoding="utf-8")
+    _fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.getLogger().addHandler(_fh)
+except OSError:
+    pass
 logging.getLogger("httpx").setLevel(logging.WARNING)   # don't log every media request   # no logging noise while Python shuts down after Ctrl+C
 
 
