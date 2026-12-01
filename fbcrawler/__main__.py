@@ -130,6 +130,54 @@ async def _probe(url: str, scrolls: int) -> None:
     console.print(f"[green]Saved {len(cap.items)} files to[/] {out}")
 
 
+# --------------------------------------------------------------------------- resolve
+@app.command()
+def resolve(urls: list[str] = typer.Argument(None, help="One or more Facebook URLs"),
+            file: str = typer.Option(None, "--file", "-f", help="Text file with one URL per line")) -> None:
+    """Show which profile each URL points to (video links open the browser to find the owner)."""
+    items = list(urls or [])
+    if file:
+        items += [l.strip() for l in open(file, encoding="utf-8") if l.strip() and not l.startswith("#")]
+    if not items:
+        console.print("[red]Give URLs or --file urls.txt[/]")
+        raise typer.Exit(1)
+    asyncio.run(_resolve(items))
+
+
+async def _resolve(items: list[str]) -> None:
+    from .resolver import ResolveError, classify, resolve as do_resolve
+
+    needs_browser = False
+    for u in items:
+        try:
+            c = classify(u)
+            needs_browser |= c.kind == "video" and c.profile is None
+        except ResolveError:
+            pass
+
+    session = None
+    if needs_browser:
+        from .browser.session import BrowserSession
+        session = await BrowserSession().start()
+        await session.ensure_logged_in()
+
+    t = Table(title="Resolved profiles")
+    for col in ("input", "type", "profile to crawl", "user id", "name"):
+        t.add_column(col, overflow="fold")
+    try:
+        for u in items:
+            try:
+                kind = classify(u).kind
+                ref = await do_resolve(u, session)
+                t.add_row(u, kind, ref.url, ref.user_id or "-", ref.name or "-")
+            except ResolveError as e:
+                t.add_row(u, "[red]error[/]", str(e), "-", "-")
+    finally:
+        if session:
+            await session.close()
+    console.print(t)
+
+
 @app.command()
 def version() -> None:
     """Show the crawler version."""
