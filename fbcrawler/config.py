@@ -14,9 +14,13 @@ class Settings(BaseModel):
     state_db: Path = ROOT / "output" / "state.db"
     log_dir: Path = ROOT / "logs"
     fixtures_dir: Path = ROOT / "tests" / "fixtures"
+    raw_capture_dir: Path = ROOT / "tests" / "fixtures" / "raw"   # gitignored: may hold tokens
 
     # --- browser fingerprint: keep CONSISTENT between runs ---
     headless: bool = False
+    # "chrome" = use the installed Google Chrome (a real browser fingerprint).
+    # Falls back to Playwright's bundled Chromium if Chrome isn't found.
+    browser_channel: str | None = "chrome"
     viewport_width: int = 1366
     viewport_height: int = 768
     locale: str = "en-IN"
