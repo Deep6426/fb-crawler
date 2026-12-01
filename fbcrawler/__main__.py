@@ -178,6 +178,44 @@ async def _resolve(items: list[str]) -> None:
     console.print(t)
 
 
+# --------------------------------------------------------------------------- crawl-profile (Phase 3)
+@app.command("crawl-profile")
+def crawl_profile(url: str) -> None:
+    """Crawl profile details (header + About) for one profile or video URL -> output/<profile>/profile.json"""
+    asyncio.run(_crawl_profile(url))
+
+
+async def _crawl_profile(url: str) -> None:
+    from .browser.session import BrowserSession
+    from .crawl.profile_crawler import crawl_profile_details
+    from .resolver import resolve as do_resolve
+    from .storage.writer import profile_dir, write_json
+
+    async with BrowserSession() as s:
+        await s.ensure_logged_in()
+        ref = await do_resolve(url, s)
+        profile = await crawl_profile_details(s, ref)
+    key = profile.username or profile.user_id or ref.key
+    out = profile_dir(key) / "profile.json"
+    write_json(out, profile)
+
+    t = Table(title=f"Profile: {profile.name}")
+    t.add_column("field")
+    t.add_column("value", overflow="fold")
+    rows = [("user id", profile.user_id), ("username", profile.username), ("followers", profile.followers.raw),
+            ("following", profile.following.raw), ("friends", profile.friends.raw),
+            ("bio", (profile.bio or "")[:80]), ("intro", ", ".join(i["text"] for i in profile.intro)),
+            ("profile picture", "yes" if profile.profile_picture else "no"),
+            ("cover photo", "yes" if profile.cover_photo else "no"),
+            ("about sections", ", ".join(sorted({a.collection for a in profile.about}))),
+            ("about fields", str(sum(len(a.fields) for a in profile.about))),
+            ("missing", ", ".join(profile.missing_fields) or "-")]
+    for k, v in rows:
+        t.add_row(k, str(v or "-"))
+    console.print(t)
+    console.print(f"[green]Saved[/] {out}")
+
+
 @app.command()
 def version() -> None:
     """Show the crawler version."""
