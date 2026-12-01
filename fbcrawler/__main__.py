@@ -19,7 +19,8 @@ console = Console()
 logging.basicConfig(level=logging.INFO, format="%(message)s", datefmt="%H:%M:%S",
                     handlers=[RichHandler(console=console, show_path=False)])
 log = logging.getLogger("fbcrawler")
-logging.raiseExceptions = False   # no logging noise while Python shuts down after Ctrl+C
+logging.raiseExceptions = False
+logging.getLogger("httpx").setLevel(logging.WARNING)   # don't log every media request   # no logging noise while Python shuts down after Ctrl+C
 
 
 def _run(coro) -> None:
@@ -309,6 +310,86 @@ async def _crawl_section(url: str, section: str, max_items: int | None, fresh: b
                  ("stalls", res.stalls), ("time", f"{res.seconds:.0f}s")]:
         t.add_row(k, str(v))
     console.print(t)
+
+
+# --------------------------------------------------------------------------- download (Phase 6)
+@app.command()
+def download(target: str = typer.Argument(..., help="Profile URL or output folder name (e.g. TinyTrouble3)"),
+             best: bool = typer.Option(False, help="Highest quality: merge DASH video+audio with ffmpeg"),
+             fetch_missing: bool = typer.Option(True, help="Open video pages to get missing/expired links")) -> None:
+    """Download all images and videos for a crawled profile into output/<profile>/media/ (resumable)."""
+    _run(_download(target, best, fetch_missing))
+
+
+def _key_for(target: str) -> str:
+    if (settings.output_dir / target).is_dir():
+        return target
+    from .resolver import classify
+    c = classify(target)
+    if c.kind != "profile":
+        raise typer.BadParameter("Use a profile URL or the output folder name")
+    return c.profile.key
+
+
+async def _download(target: str, best: bool, fetch_missing: bool) -> None:
+    from .media.downloader import download_profile_media
+
+    key = _key_for(target)
+    out = settings.output_dir / key
+    if not out.is_dir():
+        console.print(f"[red]No crawled data in {out}[/]")
+        raise typer.Exit(1)
+    s = await download_profile_media(out, best=best, fetch_missing=fetch_missing)
+    t = Table(title=f"Media: {key}")
+    t.add_column("metric")
+    t.add_column("value")
+    for k, v in [("files", s["total"]), ("downloaded / already present", s["downloaded_or_present"]),
+                 ("failed", s["failed"]), ("size", f"{s['bytes'] / 1e6:.1f} MB")]:
+        t.add_row(k, str(v))
+    console.print(t)
+    fails = [f for f in s["files"] if f["status"] == "failed"][:5]
+    for f in fails:
+        console.print(f"[yellow]failed[/] {f['key']}: {f['error']}")
+    console.print(f"[green]Media in[/] {out / 'media'}  |  manifest: {out / 'media_manifest.json'}")
+
+
+# --------------------------------------------------------------------------- crawl (Phase 7: everything)
+@app.command()
+def crawl(urls: list[str] = typer.Argument(None, help="Profile or video URLs"),
+          file: str = typer.Option(None, "--file", "-f", help="Text file with one URL per line"),
+          sections: str = typer.Option("profile,posts,reels,videos", help="Comma-separated sections"),
+          download: bool = typer.Option(True, help="Download media after crawling"),
+          best: bool = typer.Option(False, help="Highest-quality video (DASH merge)"),
+          max_items: int = typer.Option(None, help="Limit NEW items per section (testing)"),
+          fresh: bool = typer.Option(False, help="Ignore saved progress and start over")) -> None:
+    """Crawl profiles end to end: profile, posts, reels, videos, media, summary. Resumable."""
+    items = list(urls or [])
+    if file:
+        items += [l.strip() for l in open(file, encoding="utf-8") if l.strip() and not l.startswith("#")]
+    if not items:
+        console.print("[red]Give URLs or --file urls.txt[/]")
+        raise typer.Exit(1)
+    _run(_crawl(items, tuple(s.strip() for s in sections.split(",") if s.strip()), download, best, max_items, fresh))
+
+
+async def _crawl(items, sections, download, best, max_items, fresh) -> None:
+    from .crawl.orchestrator import crawl_many
+
+    results = await crawl_many(items, sections, download, best, max_items, fresh)
+    t = Table(title="Run summary")
+    for c in ("profile", "name", "status", "posts", "reels", "videos", "media", "time", "notes"):
+        t.add_column(c, overflow="fold")
+    for r in results:
+        sec = r.get("sections", {})
+        med = sec.get("media", {})
+        t.add_row(r.get("profile_key") or r.get("input_url"), r.get("name") or "-", r.get("status", "-"),
+                  str(sec.get("posts", {}).get("items", "-")), str(sec.get("reels", {}).get("items", "-")),
+                  str(sec.get("videos", {}).get("items", "-")),
+                  f"{med.get('downloaded_or_present', '-')}/{med.get('total', '-')}" if med else "-",
+                  f"{r.get('seconds', 0) // 60}m" if r.get("seconds") else "-",
+                  r.get("error") or r.get("duplicate_of") and f"duplicate of {r['duplicate_of']}" or "; ".join(r.get("missing", [])) or "-")
+    console.print(t)
+    console.print(f"[green]Run summary:[/] {settings.output_dir / 'run_summary.json'}")
 
 
 @app.command()

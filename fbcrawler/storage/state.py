@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS cursors (
     profile_key TEXT, section TEXT, cursor TEXT, has_next INTEGER, updated_at REAL,
     PRIMARY KEY (profile_key, section)
 );
+CREATE TABLE IF NOT EXISTS sections (
+    profile_key TEXT, section TEXT, status TEXT, reason TEXT, updated_at REAL,
+    PRIMARY KEY (profile_key, section)
+);
 CREATE TABLE IF NOT EXISTS events (
     ts REAL, profile_key TEXT, section TEXT, kind TEXT, detail TEXT
 );
@@ -85,12 +89,22 @@ class State:
     def jobs(self) -> list[tuple]:
         return list(self.db.execute("SELECT profile_key, status, reason, updated_at FROM jobs ORDER BY updated_at"))
 
+    # ---- per-section status (profile / posts / reels / videos / media)
+    def set_section(self, key: str, section: str, status: str, reason: str = "") -> None:
+        self.db.execute("INSERT OR REPLACE INTO sections VALUES (?,?,?,?,?)", (key, section, status, reason, time.time()))
+        self.db.commit()
+
+    def get_section(self, key: str, section: str) -> tuple[str | None, str | None]:
+        r = self.db.execute("SELECT status, reason FROM sections WHERE profile_key=? AND section=?",
+                            (key, section)).fetchone()
+        return (r[0], r[1]) if r else (None, None)
+
     def log_event(self, key: str, section: str, kind: str, detail: str = "") -> None:
         self.db.execute("INSERT INTO events VALUES (?,?,?,?,?)", (time.time(), key, section, kind, detail))
         self.db.commit()
 
     def reset(self, key: str, section: str | None = None) -> None:
-        for table in ("seen", "cursors"):
+        for table in ("seen", "cursors", "sections"):
             if section:
                 self.db.execute(f"DELETE FROM {table} WHERE profile_key=? AND section=?", (key, section))
             else:
