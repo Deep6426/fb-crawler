@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Browser login session (contains your Facebook cookies - NEVER commit)
+browser_profile/
+
+# Crawl output and state (large; shared separately)
+output/
+*.db
+*.db-journal
+logs/
+
+# Secrets / local settings
+.env
+
+# Captured raw responses may contain tokens
+tests/fixtures/raw/
