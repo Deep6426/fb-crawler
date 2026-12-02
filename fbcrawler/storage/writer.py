@@ -53,3 +53,11 @@ def last_jsonl_record(path: Path) -> dict | None:
         return json.loads(lines[-1].decode("utf-8")) if lines else None
     except (json.JSONDecodeError, UnicodeDecodeError):
         return None
+
+
+def since_ts() -> int | None:
+    """settings.since ("YYYY-MM-DD") as a unix timestamp (UTC), or None."""
+    from datetime import datetime, timezone
+    if not settings.since:
+        return None
+    return int(datetime.strptime(settings.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())

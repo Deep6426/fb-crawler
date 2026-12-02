@@ -50,6 +50,10 @@ class Settings(BaseModel):
     cursor_page_delay_max: float = 6.5
     step_timeout: float = 120.0                # a browser action taking longer than this = tab is hung
 
+    # --- optional caps for huge profiles (set from the CLI) ---
+    since: str | None = None                   # "YYYY-MM-DD": don't collect items older than this
+    max_videos_per_profile: int | None = None  # download only the N most recent videos (images always)
+
     # --- media download ---
     download_concurrency: int = 4
     download_retries: int = 4

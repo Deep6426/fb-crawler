@@ -324,8 +324,10 @@ async def _crawl_section(url: str, section: str, max_items: int | None, fresh: b
 @app.command()
 def download(target: str = typer.Argument(..., help="Profile URL or output folder name (e.g. TinyTrouble3)"),
              best: bool = typer.Option(False, help="Highest quality: merge DASH video+audio with ffmpeg"),
-             fetch_missing: bool = typer.Option(True, help="Open video pages to get missing/expired links")) -> None:
+             fetch_missing: bool = typer.Option(True, help="Open video pages to get missing/expired links"),
+             max_videos: int = typer.Option(None, help="Download only the N most recent videos")) -> None:
     """Download all images and videos for a crawled profile into output/<profile>/media/ (resumable)."""
+    settings.max_videos_per_profile = max_videos
     _run(_download(target, best, fetch_missing))
 
 
@@ -369,8 +371,11 @@ def crawl(urls: list[str] = typer.Argument(None, help="Profile or video URLs"),
           download: bool = typer.Option(True, help="Download media after crawling"),
           best: bool = typer.Option(False, help="Highest-quality video (DASH merge)"),
           max_items: int = typer.Option(None, help="Limit NEW items per section (testing)"),
+          since: str = typer.Option(None, help="Only collect items on/after this date, YYYY-MM-DD (huge profiles)"),
+          max_videos: int = typer.Option(None, help="Download only the N most recent videos per profile"),
           fresh: bool = typer.Option(False, help="Ignore saved progress and start over")) -> None:
     """Crawl profiles end to end: profile, posts, reels, videos, media, summary. Resumable."""
+    settings.since, settings.max_videos_per_profile = since, max_videos
     items = list(urls or [])
     if file:
         items += [l.strip() for l in open(file, encoding="utf-8") if l.strip() and not l.startswith("#")]

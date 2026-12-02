@@ -75,10 +75,12 @@ def load_jsonl(p: Path) -> list[dict]:
 
 
 class MediaDownloader:
-    def __init__(self, out_dir: Path, best: bool = False) -> None:
+    def __init__(self, out_dir: Path, best: bool = False, max_videos: int | None = None) -> None:
         self.out = out_dir
         self.media = out_dir / "media"
         self.best = best
+        self.max_videos = max_videos if max_videos is not None else settings.max_videos_per_profile
+        self.allowed_videos: set[str] | None = None
         self.jobs: dict[str, Job] = {}
 
     # ------------------------------------------------------------------ planning
@@ -95,6 +97,11 @@ class MediaDownloader:
     def _plan_video(self, m: dict, page_url: str | None) -> list[str]:
         vid = m.get("id") or _short(m.get("url") or page_url or "")
         ex = m.get("extra") or {}
+        if self.allowed_videos is not None and vid not in self.allowed_videos:
+            # over the per-profile video cap: keep the thumbnail, leave the video link in the JSON
+            if ex.get("thumbnail"):
+                self._add(Job(f"thumb:{vid}", "image", self.media / "thumbnails" / f"{vid}.jpg", {"url": ex["thumbnail"]}))
+            return []
         urls = {}
         if self.best and ex.get("dash_video"):
             urls["video"] = ex["dash_video"]["url"]
@@ -129,6 +136,17 @@ class MediaDownloader:
                     self._plan_image(data["profile"][fld], "profile", name)
         for sec in SECTIONS:
             data[sec] = load_jsonl(self.out / f"{sec}.jsonl")
+        if self.max_videos:
+            newest = sorted((r for sec in SECTIONS for r in data[sec]), key=lambda r: r.get("creation_time") or 0,
+                            reverse=True)
+            allowed: list[str] = []
+            for r in newest:
+                for m in r.get("media") or []:
+                    vid = m.get("id") if m.get("kind") == "video" else None
+                    if vid and vid not in allowed and len(allowed) < self.max_videos:
+                        allowed.append(vid)
+            self.allowed_videos = set(allowed)
+        for sec in SECTIONS:
             for rec in data[sec]:
                 for m in rec.get("media") or []:
                     if m.get("kind") == "video":
@@ -277,6 +295,8 @@ class MediaDownloader:
                 m.setdefault("extra", {})["bytes"] = j.bytes
             elif j:
                 m.setdefault("extra", {})["download_error"] = j.error
+            elif key.startswith("video:") and self.allowed_videos is not None:
+                m.setdefault("extra", {})["not_downloaded"] = f"over the {self.max_videos}-video cap (link kept)"
 
         prof = data.get("profile")
         if prof:

@@ -287,6 +287,9 @@ class FeedScroller:
                     self.last_cursor = self.resume_cursor
                     log.info("[%s] resuming from the saved cursor (no re-scrolling)", self.label)
                     if await self._cursor_mode(res, breaks):
+                        res.seconds = time.monotonic() - t0
+                        log.info("[%s] finished: %s (%s) | %d new items, %d cursor pages, %.0fs", self.label,
+                                 res.status, res.reason, res.new_items, res.cursor_pages, res.seconds)
                         return res
                 elif self.has_next is not False:
                     log.info("[%s] resuming: fast-forwarding past items already saved", self.label)
