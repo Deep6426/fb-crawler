@@ -420,6 +420,43 @@ def status() -> None:
     console.print(t)
 
 
+# --------------------------------------------------------------------------- report
+@app.command()
+def report() -> None:
+    """Combine every output/<profile>/summary.json into output/results.json + results.md."""
+    import json
+    rows = []
+    for f in sorted(settings.output_dir.glob("*/summary.json")):
+        s = json.loads(f.read_text(encoding="utf-8"))
+        sec = s.get("sections", {})
+        med = sec.get("media", {})
+        rows.append({"profile": s.get("profile_key"), "name": s.get("name"), "url": s.get("profile_url"),
+                     "input_url": s.get("input_url"), "status": s.get("status"),
+                     "posts": sec.get("posts", {}).get("items"), "posts_end": sec.get("posts", {}).get("reason"),
+                     "reels": sec.get("reels", {}).get("items"), "videos": sec.get("videos", {}).get("items"),
+                     "media_files": med.get("total"), "media_ok": med.get("downloaded_or_present"),
+                     "media_failed": med.get("failed"), "media_mb": round((med.get("bytes") or 0) / 1e6),
+                     "missing": s.get("missing", [])})
+    (settings.output_dir / "results.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    md = ["| Profile | Name | Status | Posts | Reels | Videos | Media files | Size | Notes |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        md.append(f"| {r['profile']} | {r['name']} | {r['status']} | {r['posts']} | {r['reels']} | {r['videos']} | "
+                  f"{r['media_ok']}/{r['media_files']} | {r['media_mb']} MB | {r['posts_end']} |")
+    tot = {k: sum((r[k] or 0) for r in rows) for k in ("posts", "reels", "videos", "media_files", "media_mb")}
+    md.append(f"| **Total** | | | **{tot['posts']}** | **{tot['reels']}** | **{tot['videos']}** | "
+              f"**{tot['media_files']}** | **{tot['media_mb']} MB** | |")
+    (settings.output_dir / "results.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    t = Table(title="Results (all profiles)")
+    for c in ("profile", "name", "status", "posts", "reels", "videos", "media", "size"):
+        t.add_column(c, overflow="fold")
+    for r in rows:
+        t.add_row(r["profile"], r["name"] or "-", r["status"], str(r["posts"]), str(r["reels"]), str(r["videos"]),
+                  f"{r['media_ok']}/{r['media_files']}", f"{r['media_mb']} MB")
+    console.print(t)
+    console.print(f"[green]Wrote[/] {settings.output_dir / 'results.json'} and results.md")
+
+
 @app.command()
 def version() -> None:
     """Show the crawler version."""
