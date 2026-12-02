@@ -178,6 +178,7 @@ async def crawl_many(urls: list[str], sections=ALL_SECTIONS, download=True, best
         for i, url in enumerate(urls, 1):
             log.info("=" * 70)
             log.info("PROFILE %d/%d: %s", i, len(urls), url)
+            started = time.monotonic()
             try:
                 results.append(await crawl_one(session, url, state, tuple(sections), download, best,
                                                max_items, fresh, seen_users))
@@ -191,7 +192,9 @@ async def crawl_many(urls: list[str], sections=ALL_SECTIONS, download=True, best
                 log.exception("Profile failed: %s", url)
                 results.append({"input_url": url, "status": "failed", "error": f"{type(e).__name__}: {e}"})
             if i < len(urls):
-                d = random.uniform(settings.pause_between_profiles_min, settings.pause_between_profiles_max)
+                quick = time.monotonic() - started < 90      # profile was already complete: no long pause
+                d = random.uniform(5, 15) if quick else random.uniform(settings.pause_between_profiles_min,
+                                                                        settings.pause_between_profiles_max)
                 log.info("Pausing %.0f s before the next profile (human pacing)", d)
                 await asyncio.sleep(d)
     write_json(settings.output_dir / "run_summary.json", {"finished_at": now_iso(), "profiles": results})

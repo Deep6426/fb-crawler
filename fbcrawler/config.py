@@ -44,7 +44,11 @@ class Settings(BaseModel):
     stall_scrolls_without_new: int = 6         # scrolls with no new items => stall
     stall_seconds_without_response: float = 45.0
     max_recovery_attempts: int = 5
-    reload_every_n_items: int = 400            # keep page memory low on long feeds
+    # After this many items in one tab, stop scrolling and continue by cursor (no DOM growth).
+    reload_every_n_items: int = 300
+    cursor_page_delay_min: float = 2.5        # pause between cursor-paginated requests (seconds)
+    cursor_page_delay_max: float = 6.5
+    step_timeout: float = 120.0                # a browser action taking longer than this = tab is hung
 
     # --- media download ---
     download_concurrency: int = 4

@@ -8,15 +8,16 @@ from typing import Any, Iterator
 
 
 def iter_dicts(obj: Any) -> Iterator[dict]:
-    """Yield every dict inside obj (depth-first, iterative so huge payloads don't hit recursion limits)."""
+    """Yield every dict inside obj in document order (depth-first, iterative so huge payloads
+    don't hit recursion limits)."""
     stack = [obj]
     while stack:
         cur = stack.pop()
         if isinstance(cur, dict):
             yield cur
-            stack.extend(cur.values())
+            stack.extend(reversed(list(cur.values())))
         elif isinstance(cur, list):
-            stack.extend(cur)
+            stack.extend(reversed(cur))
 
 
 def find_by_typename(obj: Any, typename: str) -> list[dict]:
@@ -51,6 +52,6 @@ def iter_dicts_excluding(obj: Any, skip_keys: set[str]) -> Iterator[dict]:
         cur = stack.pop()
         if isinstance(cur, dict):
             yield cur
-            stack.extend(v for k, v in cur.items() if k not in skip_keys)
+            stack.extend(reversed([v for k, v in cur.items() if k not in skip_keys]))
         elif isinstance(cur, list):
-            stack.extend(cur)
+            stack.extend(reversed(cur))

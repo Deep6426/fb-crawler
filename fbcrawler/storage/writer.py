@@ -31,3 +31,25 @@ def append_jsonl(path: Path, record) -> None:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
         f.flush()
         os.fsync(f.fileno())
+
+
+def last_jsonl_record(path: Path) -> dict | None:
+    """Read only the last line of a (possibly huge) JSONL file."""
+    if not path.exists() or path.stat().st_size == 0:
+        return None
+    with path.open("rb") as f:
+        f.seek(0, os.SEEK_END)
+        pos = f.tell()
+        buf = b""
+        while pos > 0:
+            step = min(65536, pos)
+            pos -= step
+            f.seek(pos)
+            buf = f.read(step) + buf
+            lines = [l for l in buf.splitlines() if l.strip()]
+            if len(lines) >= 2 or pos == 0:
+                break
+    try:
+        return json.loads(lines[-1].decode("utf-8")) if lines else None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None

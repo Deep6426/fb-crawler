@@ -11,7 +11,7 @@ from ..extract.videos import (collect_post_stats, is_reel_edge, is_video_tab_edg
                               iter_video_tab_items, page_info_for, parse_reel, parse_tab_video)
 from ..resolver import ProfileRef
 from ..storage.state import State
-from ..storage.writer import append_jsonl
+from ..storage.writer import append_jsonl, last_jsonl_record
 from .scroller import FeedScroller, ScrollResult
 
 log = logging.getLogger(__name__)
@@ -71,7 +71,10 @@ async def crawl_section(session: BrowserSession, section: str, ref: ProfileRef, 
     resume = state.seen_count(key, section) > 0
     if resume:
         log.info("[%s] %d already saved for %s - resuming", section, state.seen_count(key, section), key)
-    scroller = FeedScroller(session, url, process, label=section, max_items=max_items,
+    last = last_jsonl_record(out_file) if resume else None
+    scroller = FeedScroller(session, url, process, label=section,
+                            edge_pred=is_reel_edge if section == "reels" else is_video_tab_edge,
+                            max_items=max_items, resume_cursor=(last or {}).get("cursor"),
                             on_event=lambda k, d: state.log_event(key, section, k, d))
     result = await scroller.run(resume=resume)
     if skipped_other["n"]:

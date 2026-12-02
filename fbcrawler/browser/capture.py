@@ -74,6 +74,9 @@ class NetworkCapture:
         self.page = page
         self.save_dir = save_dir
         self.items: list[Captured] = []
+        # friendly name -> the last request the page itself sent (url, headers, form body).
+        # Used to continue pagination from a saved cursor without re-scrolling (see browser/replay.py).
+        self.templates: dict[str, dict] = {}
         self.last_response_at = time.monotonic()
         self._listeners: list[Callable[[Captured], None]] = []
         self._tasks: set[asyncio.Task] = set()
@@ -99,6 +102,13 @@ class NetworkCapture:
     def _on_response(self, response: Response) -> None:
         if "/api/graphql" not in response.url:
             return
+        try:
+            req = response.request
+            if req.method == "POST" and req.post_data:
+                self.templates[friendly_name(response)] = {"url": req.url, "headers": dict(req.headers),
+                                                           "post_data": req.post_data}
+        except Exception:  # noqa: BLE001 - binary body etc.
+            pass
         task = asyncio.ensure_future(self._handle(response))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

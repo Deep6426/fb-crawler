@@ -6,13 +6,19 @@ from pathlib import Path
 
 from ..browser.session import BrowserSession
 from ..extract.media import collect_videos
-from ..extract.posts import iter_feed_edges, iter_page_info, parse_story
+from ..extract.posts import iter_feed_edges, parse_story
+from ..extract.videos import page_info_for
 from ..storage.state import State
-from ..storage.writer import append_jsonl
+from ..storage.writer import append_jsonl, last_jsonl_record
 from .scroller import FeedScroller, ScrollResult
 
 log = logging.getLogger(__name__)
 SECTION = "posts"
+
+
+def is_story_edge(d: dict) -> bool:
+    node = d.get("node")
+    return isinstance(node, dict) and node.get("__typename") == "Story" and "cursor" in d
 
 
 async def crawl_posts(session: BrowserSession, profile_url: str, key: str, out_dir: Path, state: State,
@@ -41,14 +47,17 @@ async def crawl_posts(session: BrowserSession, profile_url: str, key: str, out_d
                 append_jsonl(posts_file, post)          # write first...
                 state.mark_seen(key, SECTION, pid)      # ...then record it (crash-safe order)
                 n_new += 1
-            for pi in iter_page_info(o):
-                has_next = bool(pi.get("has_next_page"))
-                state.set_cursor(key, SECTION, pi.get("end_cursor"), has_next)
+        # page_info of the TIMELINE only (posts also contain comment lists with their own page_info)
+        has_next = page_info_for(objs, "timeline_list_feed_units", is_story_edge)
+        if has_next is not None:
+            state.set_cursor(key, SECTION, None, has_next)
         return n_new, n_old, has_next
 
     if resume:
         log.info("[posts] %d posts already saved for %s - resuming", already, key)
-    scroller = FeedScroller(session, profile_url, process, label="posts", max_items=max_items,
+    last = last_jsonl_record(posts_file) if resume else None
+    scroller = FeedScroller(session, profile_url, process, label="posts", edge_pred=is_story_edge,
+                            max_items=max_items, resume_cursor=(last or {}).get("cursor"),
                             on_event=lambda k, d: state.log_event(key, SECTION, k, d))
     result = await scroller.run(resume=resume)
     state.log_event(key, SECTION, result.status, result.reason)
