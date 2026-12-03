@@ -356,15 +356,4 @@ python -m unittest tests.test_resolver tests.test_profile_extract tests.test_scr
 
 ---
 
-## Ethics
 
-Automated collection is against Facebook's Terms of Service, and these are real people's profiles, so
-this was built only for the assignment, with care:
-
-- Only **publicly visible** data; no private messages, no bypassing privacy settings.
-- A **dedicated test account**; no one else's credentials. Passwords are never automated.
-- A **low request rate**, so it doesn't burden Facebook. It **stops** on any verification request and
-  never tries to defeat captchas.
-- Data is kept only for evaluation, not shared or sold, and is easy to delete (`output/`).
-- Personal-data laws (e.g. India's DPDP Act, the EU's GDPR) would apply to any real use, which would
-  need a lawful basis, data minimisation and retention limits.
